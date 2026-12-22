@@ -1,120 +1,116 @@
-# RobotFace — робот с живым лицом и веб-пультом
+# RobotFace — робот с живым лицом, офлайн-чатботом и веб-пультом
 
-Проект интерактивного робота с процедурно генерируемым «живым» лицом на экране, веб-интерфейсом для управления и связью с внешним контроллером моторов и сервоприводов.
+Проект интерактивного робота с процедурно генерируемым «живым» лицом на базе **ESP32-S3 N16R8**, веб-интерфейсом для управления, потоковой базой знаний на `microSD` и профилями масштабирования/цветности экранов. Связка из двух `ESP8266` и `Arduino Mega` заменена единым микроконтроллером с 16 МБ Flash и 8 МБ OPI PSRAM[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span)[span_2](start_span)[span_2](end_span)[span_3](start_span)[span_3](end_span).
 
 ## 📸 Что это?
 
 Робот умеет:
-*   Отображать 16 эмоций, анимации, моргать и «дышать» на TFT-экране.
-*   Принимать команды через Wi-Fi (веб-пульт `http://192.168.4.1` или IP в локальной сети).
-*   Общаться через чат (офлайн-заготовки или нейросеть Ollama/OpenAI).
-*   Управлять моторами ног и сервоприводами через внешний контроллер (Arduino Mega).
-*   Получать обратную связь о текущем состоянии.
+* Отображать **49 встроенных эмоций** (плюс пользовательские слоты из `LittleFS` / `SD` / `WebUI`), одноразовые анимации, моргание, субтитры и анимацию «Слушаю → Говорю» на спрайте `240×320`
+* Принимать команды через Wi-Fi (`WiFiMulti` + fallback в точку доступа `RobotFace`, mDNS `http://robotface.local` или IP по Serial)
+* Общаться через чат: потоковый поиск по `/data/kb.tsv` на `microSD` (Core 0, блоки по 2 КБ под SPI-мьютексом) или локальные/облачные LLM (`Ollama` / `OpenAI`-совместимые API), а также озвучивать ответы в веб-панели через `Silero TTS` с fallback на `speechSynthesis`
+* Управлять моторами через драйвер `DRV8833` и сервоприводами наклона груди (`MG996R`, нативный LEDC 50 Гц) напрямую с ESP32-S3
+* Адаптировать вывод под разные разрешения и режимы цветности (включая монохромные профили, дизеринг/инверсию и предпросмотр)[span_4](start_span)[span_4](end_span)[span_5](start_span)[span_5](end_span)[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span)
 
-## 🧩 Архитектура (Текущая)
+## 🧩 Архитектура
 
-Проект разделён на **3 вычислительных узла**, так как ESP8266 не хватает оперативной памяти для одновременной отрисовки спрайтов, Wi-Fi и веб-сервера.
-
-1.  **Плата А (Main) — ESP8266 (NodeMCU / Wemos D1 mini)**
-    *   **Задачи:** Wi-Fi, веб-сервер, «мозг» (чат, Ollama), хранение настроек в LittleFS.
-    *   **Связь:** ESP-NOW (отправка команд и приём статуса от Платы Б).
-2.  **Плата Б (Face) — ESP8266 (NodeMCU / Wemos D1 mini)**
-    *   **Задачи:** Отрисовка лица на TFT-экране (ST7735S 80x160), обработка анимаций и эмоций, управление драйвером моторов.
-    *   **Связь:** ESP-NOW (приём команд от Платы А), UART (SoftwareSerial с Arduino Mega).
-3.  **Плата В (Motors) — Arduino Mega 2560**
-    *   **Задачи:** Непосредственное управление драйвером моторов (DRV8833) для колёс/ног и **4 сервоприводами MG996R** (два для бёдер, два для колен).
-    *   **Связь:** UART (аппаратный Serial3 с Платой Б).
+Вместо трёх узлов (`ESP8266` Main + `ESP8266` Face + `Arduino Mega`) используется **единый узел на ESP32-S3 N16R8 (16 MB Flash, 8 MB OPI PSRAM)**:
+* **Core 1 / основной цикл:** рендер лица через `EmotionLib` в PSRAM-спрайты `TFT_eSprite` (`spr` и `outSpr`), опрос тачскрина `XPT2046`, обработка `WebServer` и `mDNS`, управление `DRV8833` и `LEDC`
+* **Core 0 / фоновые задачи:** потоковое чтение `/data/kb.tsv` с `microSD` под мьютексом `g_sd.lockSpi()`, чтобы не мешать отрисовке дисплея
+* **Хранилище:** настройки `/settings.json` в `LittleFS`; база знаний `/data/kb.tsv`, `/data/sound_map.json`, `/sounds/` и `/melodies/` на `microSD` (FAT32)[span_8](start_span)[span_8](end_span)[span_9](start_span)[span_9](end_span)[span_10](start_span)[span_10](end_span)[span_11](start_span)[span_11](end_span)[span_12](start_span)[span_12](end_span)
 
 ## 📂 Структура кода (Основные модули)
 
-*   **`main.cpp`:** Инициализация, главный цикл, обработка ESP-NOW, настройки.
-*   **`webui.cpp`:** Веб-интерфейс (HTML/CSS/JS), API-эндпоинты (`/api/status`, `/api/emotion`, `/api/drive` и т.д.).
-*   **`brain.cpp`:** Логика «мозга» (парсинг эмоций из ответов нейросети, офлайн-ответы).
-*   **`face.cpp`:** Движок отрисовки лица (спрайты, морфинг эмоций, анимации).
-*   **`motors.cpp`:** Отправка команд на Arduino Mega по UART.
+* **`platformio.ini`:** конфигурация `esp32-s3-devkitc-1` (`pioarduino`, `qio_opi`, `TFT_eSPI`, `ArduinoJson`, pre-скрипт `scripts/sync_emotions.py`)
+* **`src/main.cpp`:** инициализация, `setup()`/`loop()`, тачскрин, OSD, субтитры, моторы `DRV8833`, сервы `LEDC`, `applyDisplayConfig()`
+* **`src/config.h`:** пины ESP32-S3, структура `Settings` (включая `disp_*`, `stt_*`, `tts_*`, Wi-Fi)
+* **`src/webui.cpp`:** HTML/CSS/JS веб-пульт, API управления, чат, настройки, статус и работа с `microSD`
+* **`src/face.cpp` и `lib/EmotionLib/`:** фасад `RobotFace` поверх `EmotionLib` (`eye_renderer.cpp`, `effect_renderer.cpp`, `emotion_player.cpp`, `emotions_map.h`)
+* **`src/emotions_db.cpp` и `src/custom_emotions.cpp`:** единый доступ к встроенным и пользовательским эмоциям
+* **`src/display_profiles.cpp`:** профили дисплеев и режимов цветности (`full_color`, монохромные режимы, `mono_gray4`, `mono_eink`)
+* **`src/sd_manager.cpp`:** монтирование `SD`, SPI-мьютекс, потоковый поиск по `/data/kb.tsv`
+* **`src/brain.cpp`:** асинхронный запрос к локальной БЗ или LLM
+* **`src/ru_font.h`:** растровый UTF-8 шрифт с кириллицей и переносом строк для субтитров[span_13](start_span)[span_13](end_span)[span_14](start_span)[span_14](end_span)[span_15](start_span)[span_15](end_span)[span_16](start_span)[span_16](end_span)[span_17](start_span)[span_17](end_span)[span_18](start_span)[span_18](end_span)
 
 ## 🛠 Схема соединения
 
-### Плата Б (Face) — Дисплей ST7735S (SPI)
+Оба экрана (`ILI9341 240×320` и второй тестовый/исходный `ST7735S 80×160`), тачскрин `XPT2046` и `microSD` подключены к `ESP32-S3` через общую SPI-шину на макетной плате (питание `3V3`, `GND`, `MOSI` и `SCLK` разветвляются через ряды макетной платы, у каждого дисплея свой `CS`[span_19](start_span)[span_19](end_span)[span_20](start_span)[span_20](end_span)[span_21](start_span)[span_21](end_span)[span_22](start_span)[span_22](end_span)).
 
-Пины взяты из `platformio.ini` и не конфликтуют с другими модулями.
-*   **ESP8266 D7 (GPIO13)** ---> **SDA (MOSI)**
-*   **ESP8266 D5 (GPIO14)** ---> **SCL (SCLK)**
-*   **ESP8266 D1 (GPIO5)**  ---> **CS**
-*   **ESP8266 D2 (GPIO4)**  ---> **DC**
-*   **ESP8266 D3 (GPIO0)**  ---> **RST** *(или D4, если D3 занят)*
-*   **ESP8266 3.3V**        ---> **BLK (Подсветка)**
-*   **ESP8266 GND**         ---> **GND**
+### Основной дисплей ILI9341 240×320 + тачскрин XPT2046 + microSD (общая SPI-шина)
 
-> *Примечание: В `platformio.ini` указан `TFT_CS=5`, `TFT_DC=2`, `TFT_RST=4`. Это пины D1, D2, D4 соответственно.*
+* **GPIO 11** ---> `MOSI` / `T_DIN` / `SD_CMD`
+* **GPIO 12** ---> `SCLK` / `T_CLK` / `SD_CLK`
+* **GPIO 21** <--- `MISO` / `T_DO` / `SD_DAT0`
+* **GPIO 10** ---> `TFT_CS` (основной экран `ILI9341`)
+* **GPIO 9**  ---> `TFT_DC` (основной экран `ILI9341`)
+* **GPIO 14** ---> `TFT_RST` (основной экран `ILI9341`)
+* **GPIO 38** ---> `TOUCH_CS` (`XPT2046`)
+* **GPIO 39** ---> `TOUCH_IRQ` (вход с подтяжкой)
+* **GPIO 40** ---> `SD_CS` (`microSD`)
+* **GPIO 48** ---> встроенный RGB LED статуса
+* **Питание дисплея/логики:** `3V3` (подсветка в коде закомментирована на `GPIO 13`, при необходимости подключается отдельно)[span_23](start_span)[span_23](end_span)[span_24](start_span)[span_24](end_span)[span_25](start_span)[span_25](end_span)[span_26](start_span)[span_26](end_span)
 
-### Связь Платы Б и Arduino Mega (UART)
+### Второй дисплей ST7735S 80×160 (на макетке, параллельно по SPI)
 
-*   **ESP8266 D8 (GPIO15)** ---> **Mega пин 15 (RX3)** (Команды от ESP к Mega)
-*   **ESP8266 D6 (GPIO12)** <--- **Mega пин 14 (TX3)** (Ответы от Mega к ESP, через делитель напряжения 10К/10К)
-*   **ESP8266 GND** --- **Mega GND** (Общая земля)
+* **GPIO 11** ---> `SDA` / `MOSI` (общий ряд на макетке с `ILI9341`)
+* **GPIO 12** ---> `SCL` / `SCLK` (общий ряд на макетке с `ILI9341`)
+* **GPIO 1**  ---> `CS` (выделенный чип-селект второго экрана)
+* **GPIO 2**  ---> `DC` / `RS`
+* **GPIO 42** ---> `RES` / `RST`
+* **3V3**     ---> `VCC` и `BLK` / `BL` (общий ряд питания на макетке)
+* **GND**     ---> `GND` (общая земля на макетке)
 
-### Arduino Mega — Драйвер моторов DRV8833
+### Драйвер моторов DRV8833 (ESP32-S3)
 
-*   **Mega пин 5 (PWM)** ---> **AIN1** (Левый мотор)
-*   **Mega пин 6 (PWM)** ---> **AIN2** (Левый мотор)
-*   **Mega пин 9 (PWM)** ---> **BIN1** (Правый мотор)
-*   **Mega пин 10 (PWM)** ---> **BIN2** (Правый мотор)
-*   **Mega пин 4** ---> **STBY** (Включение драйвера)
-*   **Mega GND** --- **DRV8833 GND**
+* **GPIO 6**  ---> `AIN1`
+* **GPIO 7**  ---> `AIN2`
+* **GPIO 15** ---> `BIN1`
+* **GPIO 16** ---> `BIN2`
+* **GPIO 17** ---> `STBY` (подтянут в `HIGH`)[span_27](start_span)[span_27](end_span)[span_28](start_span)[span_28](end_span)
 
-### Arduino Mega — Сервоприводы MG996R (4 шт.)
+### Сервоприводы MG996R (наклон груди, LEDC 50 Гц)
 
-*   **Сервопривод 1 (Левое бедро)** ---> **Mega пин 44** (PWM)
-*   **Сервопривод 2 (Правое бедро)** ---> **Mega пин 45** (PWM)
-*   **Сервопривод 3 (Левое колено)** ---> **Mega пин 46** (PWM)
-*   **Сервопривод 4 (Правое колено)** ---> **Mega пин 47** (PWM)
-*   **Питание сервоприводов** ---> Отдельный источник 5-6В (не от Mega, чтобы не было просадок!)
-*   **GND сервоприводов** ---> Общая земля с Mega.
+* **GPIO 4** ---> `PIN_SERVO_L` (левый)
+* **GPIO 5** ---> `PIN_SERVO_R` (правый)
+* **Питание и GND:** отдельный силовой DC-DC с общей землёй с ESP32-S3[span_29](start_span)[span_29](end_span)[span_30](start_span)[span_30](end_span)
 
 ## 🎭 Библиотека эмоций и код отрисовки
 
-Все эмоции прописаны в `face.cpp` в функции `applyPreset(int idx, FaceParams &p)`. Каждая эмоция задаёт параметры для глаз, бровей, рта и спецэффектов.
+Встроенные эмоции описаны в `lib/EmotionLib/include/emotions_map.h`, а доступ к ним и к пользовательским слотам идёт через `emotions_db.cpp` и `face.cpp` (`RobotFace::setEmotion()`). Отрисовка каждого глаза выполняется в `lib/EmotionLib/src/eye_renderer.cpp` (`emoRenderEye`) с учётом `monoMode` и спец-шаблонов (`EX_EYE_SPIRAL`, `EX_EYE_X`, `EX_EYE_HEART` и др.).
 
-### Список эмоций (16 шт.)
+### Список встроенных эмоций (49 шт.)
 
-1.  **neutral** (Нейтраль) — базовое состояние.
-2.  **happy** (Радость) — прищуренные глаза, улыбка, румянец.
-3.  **sad** (Грусть) — опущенные брови, слеза, уголки рта вниз.
-4.  **angry** (Злость) — наклонённые брови, красные глаза, рот сжат.
-5.  **surprised** (Удивление) — широко открытые глаза, рот буквой «О».
-6.  **sleepy** (Сонливость) — полузакрытые глаза, «Zzz» над головой.
-7.  **thinking** (Задума) — одна бровь приподнята, рот сжат.
-8.  **love** (Любовь) — глаза-сердечки, румянец, улыбка.
-9.  **fear** (Испуг) — широкие глаза, дрожь, рот открыт.
-10. **shy** (Смущение) — взгляд вниз, румянец, улыбка.
-11. **wink** (Подмиг) — один глаз закрыт, улыбка.
-12. **cool** (Крутой) — солнечные очки, ухмылка.
-13. **dizzy** (Дурно) — спирали в глазах, волнистый рот.
-14. **dead** (Отключён) — крестики вместо глаз, рот открыт.
-15. **suspicious** (Подозрение) — один глаз прищурен, бровь поднята.
-16. **excited** (Восторг) — звёзды в глазах, широкий рот, румянец.
+`neutral`, `happy`, `sad`, `angry`, `surprised`, `sleepy`, `thinking`, `love`, `fear`, `shy`, `wink`, `cool`, `dizzy`, `dead`, `suspicious`, `excited`, `heroic`, `victorious`, `crying`, `breakup`, `laughing`, `mischievous`, `playful`, `proud`, `bored`, `confused`, `curious`, `guilty`, `shocked`, `nervous`, `jealous`, `grateful`, `meditating`, `dreaming`, `nostalgic`, `system_error`, `loading`, `low_battery`, `hungry`, `eating`, `thirsty`, `drinking`, `cold`, `hot`, `sick`, `sneezing`, `singing`, `dancing`, `idea`[span_31](start_span)[span_31](end_span)[span_32](start_span)[span_32](end_span)
 
-### Пример кода отрисовки (из `face.cpp`)
+### Пример кода отрисовки (из `src/face.cpp` и `lib/EmotionLib/src/eye_renderer.cpp`)
 
 ```cpp
-static void applyPreset(int idx, FaceParams &p) {
-  p = makeBase();
-  switch (idx) {
-    case 1:  // happy
-      p.eye_h = 13; p.eye_w = 19; p.brow_dy = -2;
-      p.mouth_curve = 0.8f; p.mouth_w = 18; p.blush = true;
-      p.eye_color = rgb565(255, 238, 190);
-      break;
-    case 2:  // sad
-      p.eye_h = 20; p.open = 0.8f; p.tilt = 8; p.brow_angle = 18;
-      p.brow_dy = -1; p.mouth_curve = -0.6f; p.mouth_w = 15;
-      p.tear = true; p.eye_color = rgb565(190, 205, 235);
-      break;
-    // ... и так далее для всех 16 эмоций
+void RobotFace::setEmotion(int idx, bool instant) {
+  int total = emotionTotalCount();
+  if (idx < 0 || idx >= total) idx = 0;
+  _emo = idx;
+  _manualTriplet = false;
+
+  int base = emoBuiltinCount();
+  if (idx < base) {
+    const EmotionRecord* rec = emoMapAt(idx);
+    if (rec) {
+      EmotionPlayer::playAnims(rec->anims, instant);
+      return;
+    }
   }
+  EmotionPlayer::playAnims(0, 0, 0, instant);
 }
-```
+
+void emoRenderEye(TFT_eSprite &s, const EyeRenderParams &p) {
+  int32_t hw = (BASE_EYE_HALF_W * p.sxQ8) >> 8;
+  int32_t hh = (BASE_EYE_HALF_H * p.syQ8) >> 8;
+  if (hw < 6) hw = 6;
+  if (hh < 6) hh = 6;
+
+  const uint16_t col   = p.color;
+  const uint16_t glow1 = p.monoMode ? 0x0000 : emoMix565(0x0000, col, 58);
+  // далее спец-шаблоны (спираль, крестик, сердце), капсула Q4 и блики
+}
 
 ## Схема проекта на WOKWI
 
