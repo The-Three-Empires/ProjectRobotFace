@@ -6,7 +6,7 @@
 
 Робот умеет:
 * Отображать **49 встроенных эмоций** (плюс пользовательские слоты из `LittleFS` / `SD` / `WebUI`), одноразовые анимации, моргание, субтитры и анимацию «Слушаю → Говорю» на спрайте `240×320`
-* Принимать команды через Wi-Fi (`WiFiMulti` + fallback в точку доступа `RobotFace`, mDNS `[http://robotface.local](http://robotface.local)` или IP по Serial)
+* Принимать команды через Wi-Fi (`WiFiMulti` + fallback в точку доступа `RobotFace`, mDNS `http://robotface.local` или IP по Serial)
 * Общаться через чат: потоковый поиск по `/data/kb.tsv` на `microSD` (Core 0, блоки по 2 КБ под SPI-мьютексом) или локальные/облачные LLM (`Ollama` / `OpenAI`-совместимые API), а также озвучивать ответы в веб-панели через `Silero TTS` с fallback на `speechSynthesis`
 * Управлять моторами через драйвер `DRV8833` и сервоприводами наклона груди (`MG996R`, нативный LEDC 50 Гц) напрямую с ESP32-S3
 * Адаптировать вывод под разные разрешения и режимы цветности (включая монохромные профили, дизеринг/инверсию и предпросмотр)
@@ -77,6 +77,8 @@
 
 Встроенные эмоции описаны в `lib/EmotionLib/include/emotions_map.h`, а доступ к ним и к пользовательским слотам идёт через `emotions_db.cpp` и `face.cpp` (`RobotFace::setEmotion()`). Отрисовка каждого глаза выполняется в `lib/EmotionLib/src/eye_renderer.cpp` (`emoRenderEye`) с учётом `monoMode` и спец-шаблонов (`EX_EYE_SPIRAL`, `EX_EYE_X`, `EX_EYE_HEART` и др.).
 
+> **Примечание по подключению `EmotionLib`:** библиотеку можно подключить в проект нативно (через `lib_deps` в PlatformIO, `git clone` в `lib/` или ZIP в `lib/EmotionLib/`), но **в текущем коде проекта нативное подключение через менеджер зависимостей пока не используется** — в репозитории лежат сами исходники библиотеки локально (`lib/EmotionLib/`), и именно они собираются вместе с прошивкой. Страница библиотеки на GitHub: https://github.com/The-Three-Empires/EmotionLib
+
 ### Список встроенных эмоций (49 шт.)
 
 `neutral`, `happy`, `sad`, `angry`, `surprised`, `sleepy`, `thinking`, `love`, `fear`, `shy`, `wink`, `cool`, `dizzy`, `dead`, `suspicious`, `excited`, `heroic`, `victorious`, `crying`, `breakup`, `laughing`, `mischievous`, `playful`, `proud`, `bored`, `confused`, `curious`, `guilty`, `shocked`, `nervous`, `jealous`, `grateful`, `meditating`, `dreaming`, `nostalgic`, `system_error`, `loading`, `low_battery`, `hungry`, `eating`, `thirsty`, `drinking`, `cold`, `hot`, `sick`, `sneezing`, `singing`, `dancing`, `idea`
@@ -117,7 +119,7 @@ void emoRenderEye(TFT_eSprite &s, const EyeRenderParams &p) {
 
 ## Схема проекта на WOKWI
 
-[https://wokwi.com/projects/480497201481407489](https://wokwi.com/projects/480497201481407489)
+https://wokwi.com/projects/480497201481407489
 
 ## 🧾 Смета и комплектующие
 
@@ -197,3 +199,8 @@ void emoRenderEye(TFT_eSprite &s, const EyeRenderParams &p) {
 * Отдельный динамик — если штатный окажется слабым
 * Удлинители серво, металлические качалки для MG996R, макетные платы, гребёнки, керамические конденсаторы
 
+## 📚 Библиотека эмоций (EmotionLib)
+
+Репозиторий на GitHub: https://github.com/The-Three-Empires/EmotionLib
+
+Библиотеку можно подключить в проект нативно (например, через `lib_deps` в `platformio.ini`, `git clone` в `lib/` или ZIP-архив в `lib/EmotionLib/`), но в текущей сборке RobotFace нативное подключение не используется — задействованы локальные исходники библиотеки, лежащие прямо в проекте (`lib/EmotionLib/`).
