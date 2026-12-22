@@ -111,6 +111,7 @@ void emoRenderEye(TFT_eSprite &s, const EyeRenderParams &p) {
   const uint16_t glow1 = p.monoMode ? 0x0000 : emoMix565(0x0000, col, 58);
   // далее спец-шаблоны (спираль, крестик, сердце), капсула Q4 и блики
 }
+```
 
 ## Схема проекта на WOKWI
 
